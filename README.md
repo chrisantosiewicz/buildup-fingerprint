@@ -1,6 +1,6 @@
 # buildup (work in progress)
 
-Build-up value and the Build-Up Fingerprint for SkillCorner open data (A-League 2024/25). The package began as a rest-defence study, which is kept as a documented null result.
+Build-up value and the Build-Up Fingerprint for SkillCorner open data (A-League 2024/25). The package began as a rest-defense study, which found no measurable effect and is kept as a documented result.
 
 ## Setup
 ```bash
@@ -42,8 +42,8 @@ streamlit run app/explorer.py -- --results app_data
 `option_value.py` uses tracking by default for pass completion. Add `--no-tracking` to use SkillCorner's xPass only, which needs the event files alone.
 
 Earlier studies:
-- `scripts/week1.py`: turnover exposure, events only.
-- `scripts/week3.py`: rest defence with tracking. The result is null (see `docs/rest_defence.md`).
+- `scripts/turnover_danger.py`: turnover danger and exposure, events only.
+- `scripts/rest_defense.py`: rest defense with tracking. It found no measurable effect (see `docs/rest_defense.md`).
 
 ## Layout
 - `src/buildup/io.py`, `tracking.py`: loading events, match metadata and tracking.
@@ -53,7 +53,7 @@ Earlier studies:
 - `progression.py`: progression-potential model (LightGBM, nested match-grouped CV, Optuna).
 - `value.py`: turnover cost, completion model, option value, decisions.
 - `fingerprint.py`: style and quality metrics, reliability, calibrated player estimates and tiers, team style axes.
-- `features.py`: rest-defence features from tracking (null-result study).
+- `features.py`: rest-defense features from tracking (the no-measurable-effect study).
 - `scripts/`: runnable pipelines. `scripts/exploratory/`: the one-off analyses behind the decisions (they use scratch paths).
 - `app/`: the Build-Up Explorer (Streamlit). `explorer.py` is the entry point; `lib/data.py` finds and checks the outputs, `lib/claims.py` decides what each metric may claim from its reliability (rank, tiers, or low confidence), `lib/profiles.py` turns percentiles into estimates with 80% ranges, and `views/` has one file per page.
 - `tests/`: unit tests on synthetic data.
