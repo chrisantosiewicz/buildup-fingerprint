@@ -7,7 +7,9 @@ import re
 import sys
 
 text = open(sys.argv[1] if len(sys.argv) > 1 else "README.md", encoding="utf-8").read()
-figures = len(re.findall(r"\*\*(Figure|Table) \d+", text)) + len(re.findall(r"!\[", text))
+# A captioned figure ("**Figure 1:** ..." followed by its image) counts once, not twice.
+labels = len(set(re.findall(r"\*\*((?:Figure|Table) \d+)", text)))
+figures = max(labels, len(re.findall(r"!\[", text)))
 tables = len(re.findall(r"^\|.*\|\s*\n\|[-: |]+\|", text, flags=re.M))
 plain = re.sub(r"```.*?```", " ", text, flags=re.S)
 plain = re.sub(r"\]\([^)]*\)", "]", plain)
