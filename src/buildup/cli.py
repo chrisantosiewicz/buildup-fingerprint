@@ -25,9 +25,34 @@ def _app_lib():
 
 def _streamlit(results: Path, port: int) -> int:
     cmd = [sys.executable, "-m", "streamlit", "run", str(APP / "explorer.py"), "--server.port", str(port),
+           "--server.showEmailPrompt", "false",          # no first-run email prompt holding up the demo
            "--", "--results", str(results)]
     print("Opening the Build-Up Explorer:", " ".join(cmd))
     return subprocess.call(cmd, cwd=ROOT)
+
+
+def show_decision(options_csv: Path) -> None:
+    """Print one synthetic decision, every option valued with buildup.value.add_option_value."""
+    import pandas as pd
+
+    from .value import add_option_value
+
+    o = pd.read_csv(options_csv)
+    o = add_option_value(o.drop(columns=["V", "is_best"], errors="ignore"), completion="completion")
+    size = o.groupby("decision_id")["V"].transform("size")
+    missed = o[o["chosen"] & ~o["is_best"] & (size == 3)]
+    if missed.empty:
+        return
+    pick = missed.assign(gap=missed["V_best"] - missed["V"]).nlargest(1, "gap").iloc[0]
+    d = o[o["decision_id"] == pick["decision_id"]].sort_values("V", ascending=False)
+    print(f"\nOne decision, every option valued (demo data, milligoals): {pick['player_in_possession_name']}, "
+          f"match {pick['match_id']}, {pick['minute_start']}:{pick['second_start']:02d}")
+    print("  V = c * (xThreat + P) - (1 - c) * C")
+    print(f"  {'option':<22}{'c':>6}{'xThreat':>9}{'P':>7}{'C':>7}{'V':>8}")
+    for _, r in d.iterrows():
+        tag = " <- played" if r["chosen"] else (" <- best" if r["is_best"] else "")
+        print(f"  {r['player_name']:<22}{r['completion']:>6.2f}{1000 * r['xthreat']:>9.1f}{1000 * r['P']:>7.1f}"
+              f"{1000 * r['cost']:>7.1f}{1000 * r['V']:>8.2f}{tag}")
 
 
 def demo(args) -> int:
@@ -36,6 +61,7 @@ def demo(args) -> int:
     out = Path(args.out) if args.out else Path(tempfile.gettempdir()) / "buildup_demo"
     d.write(out, seed=args.seed)
     print(f"Wrote synthetic demo data to {out} (invented teams and players; nothing here is real).")
+    show_decision(out / "option_values.csv")
     return 0 if args.no_app else _streamlit(out, args.port)
 
 

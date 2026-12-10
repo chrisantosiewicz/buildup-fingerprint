@@ -7,10 +7,21 @@ name = "buildup"
 version = "0.1.0"
 description = "Build-up value and the Build-Up Fingerprint: every passing option valued in goals, from SkillCorner events and tracking"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.15"
+authors = [{ name = "Chris Antosiewicz" }]
+classifiers = [
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
 license = { file = "LICENSE.md" }
 dependencies = [
-    # Lower bounds are the oldest versions we support; upper bounds stop the next major release.
+    # Lower bounds are the oldest versions we support (CI tests them on Python 3.10); upper bounds stop the next
+    # major release.
     # The exact versions the results were produced with are in requirements-lock.txt.
     "numpy>=1.24,<3",
     "pandas>=2.0,<4",
@@ -25,8 +36,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
-app = ["streamlit>=1.30,<2", "plotly>=5.0,<8", "mplsoccer>=1.8,<2"]
+dev = ["pytest>=7,<10"]
+app = ["streamlit>=1.49,<2", "plotly>=5.0,<8", "mplsoccer>=1.8,<2"]
 
 [project.scripts]
 buildup = "buildup.cli:main"     # buildup demo | app | report
