@@ -126,7 +126,12 @@ def main():
     turnovers = prepare_turnovers(add_outcomes(build_turnovers(events), events))
     opts = option_table(events)
     targets = receiver_targets(events, opts)
-    train = opts[opts["chosen"]].merge(targets[["decision_id", "next_best_ev", "prog_10s"]], on="decision_id")
+    train = opts[opts["chosen"]].merge(targets[["decision_id", "next_best_ev", "prog_10s", "receiver_end_type"]],
+                                       on="decision_id")
+    # Receptions the receiver shot from have no passing menu to value (SkillCorner logs no options
+    # for half of them, so their target is a false 0). Their value sits in the reward term (xThreat).
+    res["n_train_shots_excluded"] = int((train["receiver_end_type"] == "shot").sum())
+    train = train[train["receiver_end_type"] != "shot"].reset_index(drop=True)
     res["n_options"], res["n_decisions"], res["n_train"] = len(opts), int(opts["decision_id"].nunique()), len(train)
 
     # --- How good is the progression model? Nested CV: outer folds hold out whole matches and score,

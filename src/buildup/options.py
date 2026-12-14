@@ -92,7 +92,10 @@ def receiver_targets(events: pd.DataFrame, opts: pd.DataFrame, window_s: float =
 
     Targets:
       next_best_ev  best xPass x xThreat among the receiver's options at the start
-                    of his possession (0 if he had none: a dead end)
+                    of his possession; if none is flagged at the start, the best of any
+                    option logged in his possession; 0 if none at all (a dead end)
+      receiver_end_type  how the receiver's possession ended (shots have no passing
+                    menu to value, so the progression model leaves them out)
       next_exp_ev   options weighted by SkillCorner's passing_option_score
       next_n_ahead  forward options available on reception
       prog_10s      team reaches a higher third / box / shot within 10 s of the
@@ -105,6 +108,8 @@ def receiver_targets(events: pd.DataFrame, opts: pd.DataFrame, window_s: float =
     pp["next_event_id"], pp["next_player_id"], pp["next_team_id"] = nxt["event_id"], nxt["player_id"], nxt["team_id"]
 
     ch = opts[opts["chosen"] & (opts["received"] == True)][["decision_id", "match_id", "poss_event_id", "player_id"]]  # noqa: E712
+    nxt_end = pp[["match_id", "event_id", "end_type"]].rename(
+        columns={"event_id": "next_event_id", "end_type": "receiver_end_type"})
     ch = ch.merge(pp[["match_id", "event_id", "next_event_id", "next_player_id"]],
                   left_on=["match_id", "poss_event_id"], right_on=["match_id", "event_id"])
     ch = ch[ch["next_player_id"] == ch["player_id"]].drop(columns=["event_id", "next_player_id"])
@@ -122,6 +127,15 @@ def receiver_targets(events: pd.DataFrame, opts: pd.DataFrame, window_s: float =
     agg = agg.drop(columns=["w_ev", "w"]).reset_index().rename(
         columns={"associated_player_possession_event_id": "next_event_id"})
     ch = ch.merge(agg, on=["match_id", "next_event_id"], how="left")
+    # Fallback when no option is flagged at the start: the best option logged at any point of
+    # the receiver's possession (still his own menu; no information from the passer's side).
+    allo = events[events["event_type"] == "passing_option"]
+    any_best = (allo["xpass_completion"] * allo["xthreat"]).groupby(
+        [allo["match_id"], allo["associated_player_possession_event_id"]]).max().rename("any_best_ev").reset_index()
+    any_best = any_best.rename(columns={"associated_player_possession_event_id": "next_event_id"})
+    ch = ch.merge(any_best, on=["match_id", "next_event_id"], how="left")
+    ch["next_best_ev"] = ch["next_best_ev"].fillna(ch["any_best_ev"])
+    ch = ch.drop(columns="any_best_ev").merge(nxt_end, on=["match_id", "next_event_id"], how="left")
     ch[["next_best_ev", "next_exp_ev", "next_n_ahead"]] = ch[["next_best_ev", "next_exp_ev", "next_n_ahead"]].fillna(0.0)
 
     groups = {k: g.reset_index(drop=True) for k, g in pp.groupby(["match_id", "period"])}

@@ -29,6 +29,10 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 warnings.filterwarnings("ignore", message=".*_validate_eval_set_Xy.*")
 warnings.filterwarnings("ignore", category=UserWarning, module="lightgbm")
 
+# The progression target is a spike at 0 plus a long right tail (xPass x xThreat), so the
+# regressor uses a Tweedie loss rather than squared error.
+REG_OBJECTIVE = "tweedie"
+
 DEFAULT_GBM = dict(n_estimators=400, learning_rate=0.03, num_leaves=15, min_child_samples=50,
                    subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=5.0, verbose=-1)
 
@@ -51,7 +55,9 @@ def _linear(task: str, numeric, categorical):
 
 
 def _gbm(task: str, params: dict):
-    return (lgb.LGBMRegressor if task == "reg" else lgb.LGBMClassifier)(**params)
+    if task == "reg":
+        return lgb.LGBMRegressor(**{"objective": REG_OBJECTIVE, **params})
+    return lgb.LGBMClassifier(**{k: v for k, v in params.items() if k != "objective"})
 
 
 def _predict(model, X, task):

@@ -93,7 +93,8 @@ def main():
     out["overlap"]["features_with_abs_smd_over_0.25"] = [c for c, v in out["overlap"]["standardised_mean_difference"].items() if abs(v) > 0.25]
 
     # IPW refit
-    train = opts[opts["chosen"]].merge(targets[["decision_id", "next_best_ev"]], on="decision_id")
+    train = opts[opts["chosen"]].merge(targets[["decision_id", "next_best_ev", "receiver_end_type"]], on="decision_id")
+    train = train[train["receiver_end_type"] != "shot"].reset_index(drop=True)
     w = 1 / train["propensity"]
     w = w.clip(*w.quantile([0.01, 0.99]))
     train["ipw"] = w / w.mean()
