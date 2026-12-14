@@ -35,7 +35,7 @@ GROUPS = {
 EXPLAIN = {
     "provider": "How good a situation each pass hands the receiver (their next options), in goals.",
     "creator": "Value added on the ball: EPV gained plus passing options ahead gained, against similar possessions.",
-    "decision_quality": "Where the chosen pass sits between the worst and best option available.",
+    "decision_quality": "Where the chosen pass sits between the worst and best option available, each decision weighted by how much was at stake (best minus worst option), so near-ties barely count.",
     "execution": "Passes completed minus the completion the model expected, given the space around each option.",
     "forwardness": "How far forward the chosen pass goes compared with the average option available.",
     "risk": "How much harder (by SkillCorner xPass) the chosen pass is than the average option.",
@@ -76,6 +76,16 @@ def estimate(pct: float, rel: float, n: float = 1, n_ref: float = 1) -> Estimate
     mu, sd = np.sqrt(r) * z, np.sqrt(max(1 - r, 1e-9))
     return Estimate(float(pct), float(norm.cdf(mu)), float(norm.cdf(mu - Z80 * sd)), float(norm.cdf(mu + Z80 * sd)),
                     float(norm.cdf(mu / sd)), r)
+
+
+def from_p_above(e: Estimate, p: float) -> Estimate:
+    """Re-centre an estimate so its chance above the median is p, keeping its spread (sd from reliability and n)."""
+    if pd.isna(e.estimate) or pd.isna(p):
+        return e
+    sd = np.sqrt(max(1 - e.reliability, 1e-9))
+    mu = sd * norm.ppf(np.clip(p, 0.001, 0.999))
+    return Estimate(e.observed, float(norm.cdf(mu)), float(norm.cdf(mu - Z80 * sd)), float(norm.cdf(mu + Z80 * sd)),
+                    float(p), e.reliability)
 
 
 def tier(e: Estimate, threshold: float = 0.8) -> str:

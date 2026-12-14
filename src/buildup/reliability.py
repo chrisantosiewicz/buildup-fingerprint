@@ -24,6 +24,10 @@ Method
   p_above = P(true deviation > 0).
 - **Tiers.** "above average" when p_above >= 0.8, "below average" when <= 0.2, else "around average".
 - **Projection.** Data needed for a target reliability T, as a multiple of today's: T(1 - R) / (R(1 - T)).
+- **Weights (optional).** Pass `weight=` (a column of non-negative weights) to count some actions more than
+  others, e.g. a decision by how much was at stake. Group and entity means become weighted means, and the
+  sample size behind each mean is the effective n, (sum w)^2 / sum w^2, so a few heavy actions don't
+  pass for many.
 
 Nothing here is football-specific. The football pipeline (buildup.fingerprint) calls these functions.
 """
@@ -67,23 +71,44 @@ def _fisher(r: float, n: int) -> tuple[float, float]:
     return (round(float(np.tanh(z - 1.96 * se)), 3), round(float(np.tanh(z + 1.96 * se)), 3))
 
 
+def _wmean(d: pd.DataFrame, by, value: str, weight: str | None) -> pd.DataFrame:
+    """Per-group mean and sample size; with a weight, the weighted mean and the effective n."""
+    if weight is None:
+        return d.groupby(by)[value].agg(["mean", "size"])
+    t = d.assign(_wx=d[value] * d[weight], _w2=d[weight] ** 2)
+    g = t.groupby(by).agg(_wx=("_wx", "sum"), _w=(weight, "sum"), _w2=("_w2", "sum"), count=(value, "size"))
+    out = pd.DataFrame({"mean": g["_wx"] / g["_w"], "size": g["_w"] ** 2 / g["_w2"], "count": g["count"]})
+    return out[g["_w"] > 0]
+
+
+def _group_mean(d: pd.DataFrame, group: str, value: str, weight: str | None) -> pd.Series:
+    return _wmean(d, group, value, weight)["mean"]
+
+
 def _halves(df: pd.DataFrame, occasion: str, occasion_rank: dict | None) -> pd.Series:
     rank = occasion_rank or {o: i for i, o in enumerate(sorted(df[occasion].unique()))}
     return df[occasion].map(rank) % 2
 
 
 def split_half(df: pd.DataFrame, value: str, entity: str = "player", occasion: str = "match_id",
-               group: str | None = None, min_per_half: int = 15, occasion_rank: dict | None = None) -> SplitHalf:
-    """Odd vs even occasion agreement of per-entity means, optionally within group."""
+               group: str | None = None, min_per_half: int = 15, occasion_rank: dict | None = None,
+               weight: str | None = None) -> SplitHalf:
+    """Odd vs even occasion agreement of per-entity means, optionally within group and weighted.
+
+    `min_per_half` counts actions (rows), weighted or not.
+    """
     d = df[df[value].notna()].assign(_half=lambda x: _halves(x, occasion, occasion_rank))
     v = value
     if group:
-        d["_dev"] = d[value] - d.groupby(group)[value].transform("mean")
+        d["_dev"] = d[value] - d[group].map(_group_mean(d, group, value, weight))
         v = "_dev"
-    a = d.groupby([entity, "_half"])[v].agg(["mean", "size"]).unstack()
-    if ("size", 0) not in a or ("size", 1) not in a:
+    a = _wmean(d, [entity, "_half"], v, weight)
+    if weight is None:
+        a = a.assign(count=a["size"])
+    a = a.unstack()
+    if ("count", 0) not in a or ("count", 1) not in a:
         return SplitHalf(np.nan, 0.0, 0, (np.nan, np.nan))
-    a = a[(a[("size", 0)] >= min_per_half) & (a[("size", 1)] >= min_per_half)]
+    a = a[(a[("count", 0)] >= min_per_half) & (a[("count", 1)] >= min_per_half)]
     r = float(a[("mean", 0)].corr(a[("mean", 1)])) if len(a) > 2 else np.nan
     rel = spearman_brown(max(r, 0.0)) if np.isfinite(r) else 0.0
     return SplitHalf(round(r, 3), round(float(rel), 2), int(len(a)), _fisher(r, len(a)))
@@ -98,29 +123,36 @@ def tier(p: float, cut: float = 0.8) -> str:
 
 
 def shrink(df: pd.DataFrame, value: str, entity: str = "player", occasion: str = "match_id",
-           group: str | None = None, min_per_half: int = 15, cut: float = 0.8) -> pd.DataFrame:
-    """Empirical-Bayes estimate per entity, calibrated on odd/even halves.
+           group: str | None = None, min_per_half: int = 15, cut: float = 0.8,
+           weight: str | None = None) -> pd.DataFrame:
+    """Empirical-Bayes estimate per entity, calibrated on odd/even halves, optionally weighted.
 
     Returns one row per entity: n, group, group_mean, raw, estimate, sd, lo80, hi80, p_above, tier, B.
-    The variance components are in df.attrs (tau2, sigma2, entities_in_calibration).
+    With a weight, means are weighted and the noise term uses the effective n (column n_eff; n stays the
+    action count). The variance components are in df.attrs (tau2, sigma2, entities_in_calibration).
     """
     d = df[df[value].notna()].assign(_half=lambda x: _halves(x, occasion, None))
     if group is None:
         d = d.assign(_group="all")
         group = "_group"
-    gmean = d.groupby(group)[value].mean()
+    gmean = _group_mean(d, group, value, weight)
     d["_dev"] = d[value] - d[group].map(gmean)
-    h = d.groupby([entity, "_half"])["_dev"].agg(["mean", "size"]).unstack()
-    h = h[(h[("size", 0)] >= min_per_half) & (h[("size", 1)] >= min_per_half)]
+    h = _wmean(d, [entity, "_half"], "_dev", weight)
+    if weight is None:
+        h = h.assign(count=h["size"])
+    h = h.unstack()
+    h = h[(h[("count", 0)] >= min_per_half) & (h[("count", 1)] >= min_per_half)]
     if len(h) < 3:
         raise ValueError(f"need at least 3 entities with {min_per_half}+ actions in both halves, got {len(h)}")
     h0, h1, n0, n1 = h[("mean", 0)], h[("mean", 1)], h[("size", 0)], h[("size", 1)]
     tau2 = max(float(np.cov(h0, h1)[0, 1]), 1e-12)
     sigma2 = float(np.mean((h0 - h1) ** 2 / (1 / n0 + 1 / n1)))
-    s = d.groupby(entity).agg(n=("_dev", "size"), dev=("_dev", "mean"), group=(group, "first"))
+    e = _wmean(d, entity, "_dev", weight)
+    s = pd.DataFrame({"n": d.groupby(entity).size(), "n_eff": e["size"], "dev": e["mean"],
+                      "group": d.groupby(entity)[group].first()}).dropna(subset=["dev"])
     s["group_mean"] = s["group"].map(gmean)
     s["raw"] = s["group_mean"] + s["dev"]
-    se2 = sigma2 / s["n"]
+    se2 = sigma2 / s["n_eff"]
     s["B"] = tau2 / (tau2 + se2)
     s["estimate"] = s["group_mean"] + s["B"] * s["dev"]
     s["sd"] = np.sqrt(s["B"] * se2)
@@ -128,7 +160,7 @@ def shrink(df: pd.DataFrame, value: str, entity: str = "player", occasion: str =
     s["p_above"] = norm.cdf(s["B"] * s["dev"] / s["sd"])
     s["tier"] = s["p_above"].map(lambda p: tier(p, cut))
     s.attrs.update(tau2=tau2, sigma2=sigma2, entities_in_calibration=int(len(h)))
-    return s.drop(columns="dev")
+    return s.drop(columns="dev" if weight else ["dev", "n_eff"])
 
 
 def data_multiple(reliability: float, target: float) -> float:

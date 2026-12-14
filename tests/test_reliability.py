@@ -66,3 +66,27 @@ def test_report_table():
     assert list(r["value"]) == ["made", "made_twice"]
     assert r["reliability"].iloc[0] == r["reliability"].iloc[1]   # scale-free
     assert (r["occasions_for_0.8"] >= r["occasions_for_0.5"]).all()
+
+
+def test_equal_weights_match_unweighted():
+    df, _ = free_throws(n_players=60)
+    df = df.assign(w=1.0)
+    a = split_half(df, "made", entity="shooter", occasion="game_id", group="role", min_per_half=10)
+    b = split_half(df, "made", entity="shooter", occasion="game_id", group="role", min_per_half=10, weight="w")
+    assert a.r == pytest.approx(b.r) and a.n_entities == b.n_entities
+    s0 = shrink(df, "made", entity="shooter", occasion="game_id", group="role", min_per_half=10)
+    s1 = shrink(df, "made", entity="shooter", occasion="game_id", group="role", min_per_half=10, weight="w")
+    assert np.allclose(s0["estimate"], s1.loc[s0.index, "estimate"])
+    assert np.allclose(s1["n_eff"], s1["n"])
+
+
+def test_weights_downweight_noise_actions():
+    """Shots that carry no signal (coin flips) get weight ~0: the weighted measure repeats better."""
+    df, _ = free_throws(n_players=150, tau=0.1, seed=3)
+    rng = np.random.default_rng(4)
+    noise = rng.random(len(df)) < 0.6
+    df.loc[noise, "made"] = (rng.random(noise.sum()) < 0.75).astype(int)
+    df["w"] = np.where(noise, 0.01, 1.0)
+    plain = split_half(df, "made", entity="shooter", occasion="game_id", min_per_half=10)
+    weighted = split_half(df, "made", entity="shooter", occasion="game_id", min_per_half=10, weight="w")
+    assert weighted.r > plain.r

@@ -29,7 +29,7 @@ import pandas as pd
 from scipy.stats import norm
 from sklearn.metrics import roc_auc_score
 
-from buildup.fingerprint import METRICS, _rows, posterior, team_style, tier
+from buildup.fingerprint import METRICS, _other_half, _rows, posterior, team_style, tier
 
 RNG = np.random.default_rng(0)
 N_BOOT = 500
@@ -200,11 +200,9 @@ def tiers(dec: pd.DataFrame, poss: pd.DataFrame, min_actions: int = 20) -> dict:
         rank = {mid: i for i, mid in enumerate(sorted(rows["match_id"].unique()))}
         half = rows["match_id"].map(rank) % 2
         a, b = rows[half == 1], rows[half == 0]
-        s = posterior(a, m.column, min_half=max(m.min_half // 2, 5))
+        s = posterior(a, m.column, min_half=max(m.min_half // 2, 5), weight=m.weight)
         s = s[s["n"] >= min_actions]
-        gm = b.groupby("pos_group")[m.column].mean()
-        bd = (b[m.column] - b["pos_group"].map(gm)).groupby(b["player"]).agg(["mean", "size"])
-        bd = bd[bd["size"] >= min_actions]
+        bd = _other_half(b, m, min_actions)
         j = s.join(bd, how="inner", rsuffix="_b")
         j["tier"] = j["p_above_position"].map(tier)
         r = float(np.corrcoef(j["B"] * j["dev"], j["mean_b"])[0, 1])
@@ -223,7 +221,7 @@ def provider_intervals(dec: pd.DataFrame, poss: pd.DataFrame, min_decisions: int
         rows = _rows(m, dec, poss)
         pos = rows.groupby("player")["pos_group"].agg(lambda s: s.mode().iloc[0])
         rows = rows.assign(pos_group=rows["player"].map(pos))
-        s = posterior(rows, m.column, min_half=m.min_half)
+        s = posterior(rows, m.column, min_half=m.min_half, weight=m.weight)
         s = s[(s["n"] >= min_decisions) & s["grp"].isin(["CB", "FB", "MF", "AM", "FW"])].copy()
         lo, hi = s["shrunk"] - 1.2816 * s["sd"], s["shrunk"] + 1.2816 * s["sd"]
         pct = lambda v, g: (s.loc[s["grp"] == g, "shrunk"].values[None, :] < v[:, None]).mean(1)  # noqa: E731
