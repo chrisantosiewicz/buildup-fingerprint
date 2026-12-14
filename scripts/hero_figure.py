@@ -6,9 +6,12 @@ Demo (synthetic, to check the layout):
     python scripts/hero_figure.py --demo
 
 Writes figures/hero_decision.png, video/hero_replay.mp4 and figures/hero_decision.json (which decision, so the
-README figure and the video always show the same one). Pass --decision ID to choose one yourself.
+README figure and the video always show the same one).
 
-Automatic choice: a build-up decision under high pressure with exactly three options, where the player did not
+The hero is pinned to HERO_DECISION, the play the README, video and deck use, so a rerun after a model refresh
+can't swap it. Pass --decision ID to show another one, or --auto for the automatic choice below.
+
+Automatic choice (--auto): a build-up decision under high pressure with exactly three options, where the player did not
 pick the best one and the best one changes with risk appetite, taking the largest gap to the best option.
 The video is 1920×1080, 30 fps, 12 s: passer and options, then each option's value about 2.5 s apart, then the
 chosen option against the best one. The bottom 270 px stay empty for captions.
@@ -36,6 +39,11 @@ from lib import data, demo, pitch_mpl  # noqa: E402
 from lib.pitch_mpl import AQUA, BLUE, INK, MUTED, ORANGE, surname  # noqa: E402
 
 PRESSURE = {1: "no", 2: "low", 3: "medium", 4: "high", 5: "very high"}
+
+
+# Sydney FC, 63:10: King under a high press, three options. Pinned 2026-11-21: since the 2026-11-06 model
+# refresh the automatic choice is a different play (1953632_8_894, Central Coast, 86:21).
+HERO_DECISION = "2013725_8_622"
 
 
 def pick_decision(opts: pd.DataFrame) -> str:
@@ -150,7 +158,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="outputs")
     ap.add_argument("--data", help="SkillCorner open data folder, to draw every player from tracking")
-    ap.add_argument("--decision", help="decision_id, e.g. 2013725_86_22")
+    ap.add_argument("--decision", help=f"decision_id (default: the pinned hero, {HERO_DECISION})")
+    ap.add_argument("--auto", action="store_true", help="pick the decision automatically instead of the pinned hero")
     ap.add_argument("--demo", action="store_true", help="use synthetic demo data (layout check only)")
     ap.add_argument("--figures", default=str(ROOT / "figures"))
     ap.add_argument("--video", default=str(ROOT / "video"), help="not committed (video/ is in .gitignore)")
@@ -167,7 +176,14 @@ def main():
             sys.exit("option_values.csv not found: run scripts/option_value.py first (or use --demo)")
         opts = data._tidy_options(pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_csv(p, low_memory=False))
         suffix = ""
-    did = args.decision if args.decision is not None else pick_decision(opts)
+    if args.decision is not None:
+        did = args.decision
+    elif args.auto or args.demo:
+        did = pick_decision(opts)
+    else:
+        did = HERO_DECISION
+    if not (opts["decision_id"].astype(str) == str(did)).any():
+        sys.exit(f"decision {did} is not in the option table (use --auto, or --decision with another id)")
     d = opts[opts["decision_id"].astype(str) == str(did)]
     frame = None if args.demo else tracking_frame(args.data, d)
     title, sub = describe(d)
