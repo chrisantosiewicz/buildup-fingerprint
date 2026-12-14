@@ -60,24 +60,36 @@ DIV = ["#eb6834", "#f3b293", "#e4e3df", "#a9cbf1", "#2a78d6"]   # orange (bad) -
 
 # Colour options for the team map: column, colourbar label, title clause, colour map kind.
 TEAM_COLOURS = {
-    "provider": ("provider", "Provider: value handed to the receiver per pass (goals)", "and how well", "seq"),
-    "progress_10s": ("progress_10s", "Build-up passes followed by progress within 10 s (share)", "and how often it gets them forward", "seq"),
-    "goals_against": ("goals_against", "Goals allowed per match", "and what they concede", "seq_bad"),
-    "shots_against": ("shots_against", "Shots allowed per match", "and the shots they allow", "seq_bad"),
+    "provider": ("provider", "Provider: value handed to the receiver per pass (goals)", "and how well", "good"),
+    "progress_10s": ("progress_10s", "Build-up passes followed by progress within 10 s (share)", "and how often it gets them forward", "good"),
+    "goals_against": ("goals_against", "Goals allowed per match", "and what they concede", "bad"),
+    "shots_against": ("shots_against", "Shots allowed per match", "and the shots they allow", "bad"),
     "counters_conceded": ("counters_conceded", "Dangerous counters conceded per match (box or shot within 10 s)",
-                          "and the counters they allow", "seq_bad"),
-    "goal_diff": ("goal_diff", "Goal difference per match", "and their results", "div"),
+                          "and the counters they allow", "bad"),
+    "goal_diff": ("goal_diff", "Goal difference per match", "and their results", "good0"),
     "on_ball_gain": ("on_ball_gain", "Value gained on the ball per possession (SkillCorner EPV, goals)",
                      "and how much they add on the ball", "seq"),
 }
 
 
+RYG = ["#d73027", "#fc8d59", "#fee08b", "#91cf60", "#1a9850"]   # worst -> league average -> best
+
+
 def _cmap(kind: str, values: pd.Series):
+    """Colour map and normalisation. "good"/"bad"/"good0" are red-yellow-green: yellow is the league
+    average (0 for goal difference), green the better end, whichever direction that is."""
+    if kind in ("good", "bad", "good0"):
+        colors = RYG if kind != "bad" else RYG[::-1]
+        centre = 0.0 if kind == "good0" else float(values.mean())
+        half = max(values.max() - centre, centre - values.min())
+        norm = matplotlib.colors.TwoSlopeNorm(vcenter=centre, vmin=centre - half, vmax=centre + half)
+        return matplotlib.colors.LinearSegmentedColormap.from_list(kind, colors), norm
     if kind == "div":
         m = max(abs(values.min()), abs(values.max()))
-        return matplotlib.colors.LinearSegmentedColormap.from_list("div", DIV), -m, m
+        return matplotlib.colors.LinearSegmentedColormap.from_list("div", DIV), matplotlib.colors.Normalize(-m, m)
     colors = SEQ if kind == "seq" else ["#fde3d6", "#f7b99c", "#f08d62", "#eb6834", "#b84a1e", "#7a2e10"]
-    return matplotlib.colors.LinearSegmentedColormap.from_list(kind, colors), values.min(), values.max()
+    return (matplotlib.colors.LinearSegmentedColormap.from_list(kind, colors),
+            matplotlib.colors.Normalize(values.min(), values.max()))
 
 
 def team_style_map(ts: pd.DataFrame, path: Path, colour: str = "provider", ax=None, compact: bool = False):
@@ -87,9 +99,18 @@ def team_style_map(ts: pd.DataFrame, path: Path, colour: str = "provider", ax=No
     if own:
         fig, ax = plt.subplots(figsize=(7.2, 5.6))
     fig = ax.figure
-    cmap, vmin, vmax = _cmap(kind, ts[col])
-    sc = ax.scatter(ts["directness"], ts["risk_axis"], c=ts[col], cmap=cmap, vmin=vmin, vmax=vmax,
-                    s=110 if compact else 170, edgecolors=SURFACE, linewidths=2, zorder=3)
+    cmap, norm = _cmap(kind, ts[col])
+    traffic = kind in ("good", "bad", "good0")
+    sc = ax.scatter(ts["directness"], ts["risk_axis"], c=ts[col], cmap=cmap, norm=norm,
+                    s=110 if compact else 170, edgecolors=INK2 if traffic else SURFACE,
+                    linewidths=0.7 if traffic else 2, zorder=3)
+    # Trend line: least-squares fit of risk on directness, with the correlation across teams.
+    slope, icpt = np.polyfit(ts["directness"], ts["risk_axis"], 1)
+    r = float(np.corrcoef(ts["directness"], ts["risk_axis"])[0, 1])
+    xs_ = np.array([ts["directness"].min() - 0.3, ts["directness"].max() + 0.3])
+    ax.plot(xs_, icpt + slope * xs_, ls="--", lw=1, color=MUTED, zorder=2)
+    ax.text(xs_[0], icpt + slope * xs_[0] - 0.12, f"trend, r = {r:.2f}", fontsize=7 if compact else 8,
+            color=MUTED, ha="left", va="top")
     ax.axhline(0, color=MUTED, lw=0.8, zorder=1)
     ax.axvline(0, color=MUTED, lw=0.8, zorder=1)
     lim = max(ts["directness"].abs().max(), ts["risk_axis"].abs().max()) * 1.45
@@ -104,6 +125,11 @@ def team_style_map(ts: pd.DataFrame, path: Path, colour: str = "provider", ax=No
     cb = fig.colorbar(sc, ax=ax, shrink=0.75, pad=0.02)
     cb.set_label(label, color=INK2, fontsize=7.5 if compact else 10)
     cb.outline.set_visible(False)
+    if traffic:
+        top, bottom = ("better", "worse") if kind != "bad" else ("worse", "better")
+        cb.ax.text(0.5, 1.02, top, transform=cb.ax.transAxes, ha="center", va="bottom", fontsize=7, color=INK2)
+        cb.ax.text(0.5, -0.02, bottom, transform=cb.ax.transAxes, ha="center", va="top", fontsize=7, color=INK2)
+        cb.ax.axhline(norm.vcenter, color=INK2, lw=0.8)   # yellow = league average (0 for goal difference)
     names = ts.index if colour in ("provider", "progress_10s") else [f"{t} ({int(n)})" for t, n in zip(ts.index, ts["matches"])]
     if compact:
         ax.set_title(label, loc="left", fontsize=9.5, color=INK, pad=6)
@@ -112,7 +138,8 @@ def team_style_map(ts: pd.DataFrame, path: Path, colour: str = "provider", ax=No
     note = "" if colour in ("provider", "progress_10s") else " (n) = matches in the data; per-match outcomes from so few games are noisy."
     fig.text(0.01, 0.01, "Directness: long-pass share and forwardness vs the average option. Risk: lane difficulty "
              "(SkillCorner xPass) vs the average option, and fewer back passes. "
-             "SkillCorner A-League 2024/25, 20 matches." + note, fontsize=7, color=MUTED, wrap=True)
+             "SkillCorner A-League 2024/25, 20 matches." + note
+             + (" Yellow = league average; green = better." if kind in ("good", "bad", "good0") else ""), fontsize=7, color=MUTED, wrap=True)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     _labels(fig, ax, ts["directness"], ts["risk_axis"], names)   # after layout, so positions are final
     fig.savefig(path, dpi=200)
@@ -127,8 +154,9 @@ def team_map_panels(ts: pd.DataFrame, path: Path, colours=("provider", "progress
         placed.append((ax, team_style_map(ts, path, colour=c, ax=ax, compact=True)[1]))
     fig.suptitle("Same build-up styles, different outcomes", x=0.01, ha="left", fontsize=13)
     fig.text(0.01, 0.005, "Each point is a team; (n) = matches in the 20-match sample. Outcomes per match from 1 to 7 games "
-             "are noisy: read colours as tendencies, not verdicts. SkillCorner A-League 2024/25.", fontsize=7.5, color=MUTED)
-    fig.tight_layout(rect=(0, 0.02, 1, 0.97))
+             "are noisy: read colours as tendencies, not verdicts.\nYellow = league average (0 for goal difference); "
+             "green = better. SkillCorner A-League 2024/25.", fontsize=7.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.035, 1, 0.97))
     for ax, names in placed:
         _labels(fig, ax, ts["directness"], ts["risk_axis"], names, fontsize=7)
     fig.savefig(path, dpi=200)
