@@ -42,10 +42,23 @@ SOURCES = [
     Source("clips", ("clips.csv",), ("kind", "match_id", "period", "clock", "player"), needed_for="Clips"),
     Source("no_option", ("no_option_players.csv",), ("n", "quick_recycle", "lost", "made_option", "median_s"), 0,
            needed_for="The no-option line on player profiles"),
+    Source("team_shape", ("team_shape.csv",), ("team", "state", "role", "short_name", "x", "y", "frames"),
+           needed_for="Team styles pitch map (scripts/team_maps.py)"),
+    Source("team_zones", ("team_zones.csv",), ("team", "zx", "zy", "x0", "x1", "y0", "y1", "losses_pm"),
+           needed_for="Team styles pitch map (scripts/team_maps.py)"),
+    Source("team_losses", ("team_losses.csv",), ("losing_team", "loss_x", "loss_y", "lost_by", "dangerous_10s"),
+           needed_for="Team styles pitch map (scripts/team_maps.py)"),
+    Source("team_drivers", ("team_drivers.csv",), ("team_shortname", "trait", "player", "n", "rate", "pull"),
+           needed_for="Team styles: who drives the style (scripts/team_traits.py)"),
+    Source("frames", ("decision_frames.parquet",), ("decision_id", "x", "y", "side", "detected"),
+           needed_for="All 22 players on the pass replay (scripts/decision_frames.py)"),
+    Source("matches", ("matches.csv",), ("match_id", "label"), needed_for="Match names instead of match ids"),
     Source("options", ("option_values.parquet", "option_values.csv"), ("decision_id", "V", "chosen"),
            usecols=tuple(OPTION_COLS), needed_for="Pass replay, execution quality, player moments"),
 ]
-SUMMARIES = {"buildup": "buildup_results.json", "fingerprint": "fingerprint_results.json"}
+SUMMARIES = {"buildup": "buildup_results.json", "fingerprint": "fingerprint_results.json", "situations": "situations.json",
+             "team_card": "team_card.json",
+             "evidence": "evidence.json"}
 
 
 def find(root: Path, name: str) -> Path | None:
@@ -135,6 +148,22 @@ def revalue(opts: pd.DataFrame, gamma: float = 1.0, kappa: float = 1.0) -> pd.Da
     o["V"] = o["V_reward"] + gamma * o["V_progression"] - kappa * o["V_cost"]
     o["is_best"] = o["V"] == o.groupby("decision_id")["V"].transform("max")
     return o
+
+
+def match_names(res: "Results") -> dict:
+    """match_id -> "Home 2-3 Away, 23 Nov" (empty if matches.csv is missing: callers fall back to the id)."""
+    if not res.has("matches"):
+        return {}
+    return dict(zip(res["matches"]["match_id"].astype(int), res["matches"]["label"]))
+
+
+def name_matches(df: pd.DataFrame, res: "Results", col: str = "match") -> pd.DataFrame:
+    """Add a readable `match` column next to match_id."""
+    names = match_names(res)
+    out = df.copy()
+    out.insert(list(out.columns).index("match_id") if "match_id" in out else 0, col,
+               [names.get(int(m), f"match {m}") for m in out["match_id"]])
+    return out
 
 
 def clock(minute: pd.Series, second: pd.Series) -> pd.Series:

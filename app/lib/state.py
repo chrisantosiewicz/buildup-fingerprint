@@ -53,6 +53,10 @@ def long_profiles(players: pd.DataFrame, claims: dict[str, cl.Claim]) -> pd.Data
             e = profiles.estimate(r[metric + "_pct"], c.reliability, r["n_decisions"], n_ref)
             given = r.get(metric + "_tier")
             p_above = r.get(metric + "_p_above", np.nan)  # the pipeline's shrinkage estimate, when it wrote one
+            if pd.notna(p_above):
+                # Keep the shown estimate and range consistent with the pipeline's chance above average (and so
+                # with its tier): same spread, centred where that chance puts it.
+                e = profiles.from_p_above(e, float(p_above))
             rows.append({"player": name, "team": r["team"], "pos_group": r["pos_group"], "n_decisions": r["n_decisions"],
                          "metric": metric, "label": c.label, "level": c.level, "value": r.get(metric, np.nan),
                          "observed": e.observed, "estimate": e.estimate, "lo": e.lo, "hi": e.hi,

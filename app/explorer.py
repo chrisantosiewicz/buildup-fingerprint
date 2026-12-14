@@ -25,17 +25,22 @@ from lib import ui  # noqa: E402
 
 st.set_page_config(page_title="Build-Up Explorer", page_icon="⚽", layout="wide")
 
-pages = {
-    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:", default=True)],
-    "Players": [st.Page("views/players.py", title="Player profile", icon=":material/person:"),
-                st.Page("views/squad.py", title="Squad overview", icon=":material/groups:"),
-                st.Page("views/rankings.py", title="Rankings", icon=":material/leaderboard:")],
-    "Teams and passes": [st.Page("views/teams.py", title="Team styles", icon=":material/scatter_plot:"),
-                         st.Page("views/replay.py", title="Pass replay", icon=":material/sports_soccer:"),
-                         st.Page("views/situations.py", title="Situations", icon=":material/compress:"),
-                         st.Page("views/clips.py", title="Clips", icon=":material/movie:")],
-    "Method": [st.Page("views/method.py", title="How reliable is this?", icon=":material/verified:")],
-}
-nav = st.navigation(pages)
-ui.sidebar()
+# Six pages in the menu. Squad, tiers and moments live inside Players and Pass replay (linked from there),
+# so they are registered but not listed.
+MENU = [
+    ("", [("views/overview.py", "Start here", ":material/home:")]),
+    ("For coaches", [("views/situations.py", "Situations", ":material/compress:"),
+                     ("views/teams.py", "Team styles", ":material/scatter_plot:"),
+                     ("views/players.py", "Players", ":material/person:")]),
+    ("Under the hood", [("views/replay.py", "Pass replay", ":material/sports_soccer:"),
+                        ("views/method.py", "How reliable is this?", ":material/verified:")]),
+]
+HIDDEN = [("views/squad.py", "Squad view", ":material/groups:"),
+          ("views/rankings.py", "Tiers by position", ":material/leaderboard:"),
+          ("views/clips.py", "Moments to watch", ":material/movie:")]
+pages = [st.Page(path, title=title, icon=icon, default=(path == "views/overview.py"))
+         for _, group in MENU for path, title, icon in group]
+pages += [st.Page(path, title=title, icon=icon) for path, title, icon in HIDDEN]
+nav = st.navigation(pages, position="hidden")
+ui.sidebar(MENU)
 nav.run()

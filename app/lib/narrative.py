@@ -64,6 +64,16 @@ class Note:
     evidence: str
 
 
+def pct(x: float) -> str:
+    """0.2 -> '20th'"""
+    n = int(round(x * 100))
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _ord(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
 def surname(name: str) -> str:
     return name.split(". ", 1)[-1] if ". " in name else name
 
@@ -83,8 +93,9 @@ def player_notes(profile: pd.DataFrame, claims: dict, name: str, limit: int = 3)
         if c.note.startswith("Indicative"):
             text += " (indicative)"
         row = profile.loc[metric]
-        ev = (f"{c.label}: {row['tier']}, {p:.0%} chance above the position average, "
-              f"estimate {row['estimate']:.0%} (80% range {row['lo']:.0%}–{row['hi']:.0%})")
+        side, q = ("above", p) if p >= 0.5 else ("below", 1 - p)
+        ev = (f"{c.label}: {q:.0%} likely {side} the average player in this position. Best guess: "
+              f"{pct(row['estimate'])} percentile (80% likely between the {pct(row['lo'])} and {pct(row['hi'])})")
         cands.append((family, Note(text, metric, abs(p - 0.5), ev)))
     seen, out = set(), []
     for family, n in sorted(cands, key=lambda x: -x[1].strength):
@@ -111,8 +122,8 @@ def no_option_line(row: pd.Series | None) -> str:
     if row is None or pd.isna(row.get("n")) or row["n"] < NO_OPTION_MIN:
         return ""
     return (f"With no forward option on ({int(row['n'])} touches), {surname(row.name)} recycled within 1.5 s "
-            f"{row['quick_recycle']:.0%} of the time, made a new option {row['made_option']:.0%} and lost the ball "
-            f"{row['lost']:.0%} (median {row['median_s']:.1f} s on the ball). A description, not a ranking.")
+            f"{row['quick_recycle']:.0%} of the time, made a new option {row['made_option']:.0%} of the time and lost the ball "
+            f"{row['lost']:.0%} of the time (median {row['median_s']:.1f} s on the ball). A description, not a ranking.")
 
 
 TEAM_STYLE = {(True, True): "direct and brave", (True, False): "direct but careful",
@@ -125,6 +136,9 @@ TEAM_TRAITS = {  # column: (needs team reliability from this metric, high phrase
     "progress_10s": (None, "turn build-up into progress more often than most", "struggle to turn build-up into progress"),
     "conceded_danger": (None, "concede more dangerous counters from build-up", "rarely concede counters from build-up"),
 }
+TEAM_TRAIT_LABEL = {"carry_share": "Carries", "long_share": "Long-pass share", "provider": "Provider (mG a pass)",
+                    "creator": "Creator", "progress_10s": "Build-up reaching the next third within 10 s",
+                    "conceded_danger": "Dangerous counters conceded from build-up"}
 
 
 def team_notes(ts: pd.DataFrame, team: str, claims: dict, limit: int = 3, edge: int = 3) -> list[Note]:
@@ -133,7 +147,8 @@ def team_notes(ts: pd.DataFrame, team: str, claims: dict, limit: int = 3, edge: 
         return []
     r = ts.loc[team]
     out = [Note(f"{team} build up in a way that is {TEAM_STYLE[(r['directness'] >= 0, r['risk_axis'] >= 0)]}.",
-                "style", 1.0, f"Directness {r['directness']:+.2f}, risk {r['risk_axis']:+.2f} (0 = league average)")]
+                "style", 1.0, f"Directness {r['directness']:+.2f} and risk accepted {r['risk_axis']:+.2f} on the league style map "
+                f"(0 = league average; positive = more direct, riskier)")]
     cands = []
     for col, (rel_metric, high, low) in TEAM_TRAITS.items():
         if col not in ts.columns or pd.isna(r[col]):
@@ -144,6 +159,6 @@ def team_notes(ts: pd.DataFrame, team: str, claims: dict, limit: int = 3, edge: 
         n = len(ts)
         if rank <= edge or rank > n - edge:
             text = high if rank <= edge else low
-            cands.append(Note(f"They {text}.", col, abs(rank - (n + 1) / 2), f"{col}: {rank} of {n} teams"))
+            cands.append(Note(f"They {text}.", col, abs(rank - (n + 1) / 2), f"{TEAM_TRAIT_LABEL.get(col, col)}: {_ord(rank)} highest of {n} teams"))
     out += sorted(cands, key=lambda x: -x.strength)
     return out[:limit]

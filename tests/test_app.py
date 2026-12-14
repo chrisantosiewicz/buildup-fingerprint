@@ -155,6 +155,13 @@ def test_cli_demo_and_report(tmp_path):
     assert (tmp_path / "rep" / "report_harbour_city_demo.pdf").exists()
 
 
+def test_demo_prints_one_valued_decision(tmp_path, capsys):
+    from buildup.cli import main
+    assert main(["demo", "--no-app", "--out", str(tmp_path / "demo")]) == 0
+    out = capsys.readouterr().out
+    assert "every option valued" in out and out.count("<- played") == 1 and out.count("<- best") == 1
+
+
 def test_hero_picks_a_three_option_missed_decision(results):
     sys.path.insert(0, str(APP.parent / "scripts"))
     import hero_figure
@@ -162,3 +169,29 @@ def test_hero_picks_a_three_option_missed_decision(results):
     did = hero_figure.pick_decision(o)
     d = o[o["decision_id"] == did]
     assert len(d) == 3 and not d.loc[d["chosen"], "is_best"].iloc[0]
+
+
+def test_team_page_with_a_team_picked(results):
+    """The pitch map, scouting card and drivers render for a picked team, in and out of possession."""
+    from streamlit.testing.v1 import AppTest
+    from lib.demo import TEAMS
+    at = AppTest.from_file(str(APP / "views" / "teams.py"), default_timeout=60)
+    at.session_state["results_dir"] = str(results)
+    at.run()
+    at.selectbox[0].set_value(TEAMS[0]).run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("How to press them" in h.value for h in at.subheader)
+    at.session_state["shape_state"] = "Out of possession"
+    at.run()
+    assert not at.exception, [e.message for e in at.exception]
+
+
+@pytest.mark.parametrize("third", ["own", "middle", "final"])
+def test_situations_every_third(results, third):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(APP / "views" / "situations.py"), default_timeout=60)
+    at.session_state["results_dir"] = str(results)
+    at.session_state["press_third"] = third
+    at.run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert len(at.tabs) == 5

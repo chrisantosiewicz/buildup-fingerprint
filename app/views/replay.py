@@ -9,8 +9,13 @@ s = ui.app()
 o_raw = s.res["options"]
 
 st.title("Pass replay")
-st.caption("Option value = completion × (threat + γ · receiver's next options) − (1 − completion) × κ · turnover "
-           "cost, in milli-goals. Attacking left to right.")
+ui.link(st, "views/clips.py", label="Moments to watch: the best and worst decisions, ready to open",
+             icon=":material/movie:")
+st.caption("Pick any pass to see every option the passer had, what each was worth, and whether a more or less "
+           "cautious coach would have picked a different one. The value model (formula on Start here): option value = chance it arrives × (threat + γ · "
+           "receiver's next options) − chance it's cut out × κ · what losing it costs, in milli-goals "
+           "(10 mG = a 1% chance of a goal). γ (sidebar) sets how much the receiver's next options count; κ (below) how "
+           "much losing it is feared. Both are 1 by default. Attacking left to right.")
 
 with st.sidebar:
     st.markdown("**Coach weights**")
@@ -38,7 +43,9 @@ pp = pre["player_in_possession_name"] if pre is not None and pre["player_in_poss
 passer = c2.selectbox("Passer", passers, index=passers.index(pp) if pp else 0)
 d2 = d1[d1["player_in_possession_name"] == passer]
 ids = d2["decision_id"].tolist()
-labels = dict(zip(d2["decision_id"], d2["match_id"].astype(str) + " · P" + d2["period"].astype(str) + " · " + d2["label"]))
+names = data.match_names(s.res)
+labels = dict(zip(d2["decision_id"], [f"{names.get(int(m), f'match {m}')} · {'1st' if int(p) == 1 else '2nd'} half · {lab}"
+                                      for m, p, lab in zip(d2["match_id"], d2["period"], d2["label"])]))
 pick = c3.selectbox("Decision", ids, format_func=labels.get,
                     index=ids.index(pre["decision_id"]) if pre is not None and pre["decision_id"] in ids else 0)
 st.query_params["decision"] = str(pick)
@@ -48,7 +55,7 @@ if not len(raw):
     st.stop()
 
 # ---- the risk dial, next to the pitch so its effect is visible ----
-kappa = st.slider("κ: how much do we fear losing it? (0 = ignore the counter, 1 = neutral, 3 = very cautious)",
+kappa = st.slider("κ: how much should the team fear losing it? (0 = ignore the counter, 1 = neutral, 3 = very cautious)",
                   0.0, 3.0, 1.0, 0.25)
 d = data.revalue(raw, gamma, kappa)
 spans = data.best_by_kappa(raw, gamma)
@@ -70,12 +77,18 @@ m3.metric("Pressure on the passer", press)
 
 view = st.radio("Pitch view", ["Interactive", "Broadcast (mplsoccer)"], horizontal=True, label_visibility="collapsed")
 if view == "Interactive":
-    st.plotly_chart(charts.decision_figure(d), width="stretch")
+    frame = s.res["frames"] if s.res.has("frames") else None
+    frame = frame[frame["decision_id"] == pick] if frame is not None else None
+    st.plotly_chart(charts.decision_figure(d, frame), width="stretch")
+    if frame is not None and len(frame):
+        st.caption("Everyone on the pitch at the moment of the pass, from tracking. Filled = seen by the camera, "
+                   "hollow = off camera (position estimated). Coloured dots = the passing options, by value; "
+                   "the green ring marks the best one.")
     st.markdown("**Why each option is worth what it is**")
     st.plotly_chart(charts.value_terms(d), width="stretch")
 else:
     title = f"{pitch_mpl.surname(ch['player_in_possession_name'])} under {press} pressure: {len(d)} options"
-    png = pitch_mpl.png_bytes(pitch_mpl.hero(d, title, f"{team} · match {ch['match_id']} · {int(ch['minute_start'])}:{int(ch['second_start']):02d}"
+    png = pitch_mpl.png_bytes(pitch_mpl.hero(d, title, f"{team} · {names.get(int(ch['match_id']), ch['match_id'])} · {int(ch['minute_start'])}:{int(ch['second_start']):02d}"
                                              f" · γ = {gamma:g}, κ = {kappa:g}"))
     st.image(png, width="stretch")
     st.download_button("Download PNG", png, file_name=f"decision_{pick}.png", mime="image/png")

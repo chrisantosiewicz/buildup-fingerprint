@@ -134,8 +134,86 @@ def write(root: str | Path, seed: int = 0, options: bool = True) -> Path:
     pd.DataFrame({"player": fp.index[:3], "team": TEAMS[0], "n": [40, 25, 33], "median_s": [1.4, 2.2, 1.8],
                   "quick_recycle": [0.55, 0.3, 0.42], "lost": [0.05, 0.08, 0.0], "made_option": [0.4, 0.3, 0.5],
                   "pos": "CB"}).to_csv(root / "no_option_players.csv", index=False)
+    _extra(root, rng, fp, o)
     lost = ch[~ch["received"]].copy()
     lost["danger"] = lost["cost"] > lost["cost"].quantile(0.8)
     lost.groupby("team_shortname").agg(bu_turnovers=("decision_id", "size"), danger=("danger", "sum")).rename_axis(
         "losing_team").reset_index().assign(goals=0).to_csv(root / "team_buildup_turnovers.csv", index=False)
     return root
+
+
+ROLES = {"GK": (-45, 0), "LCB": (-30, 10), "RCB": (-30, -10), "LB": (-18, 26), "RB": (-18, -26), "DM": (-15, 0),
+         "LM": (-2, 10), "RM": (-2, -10), "LW": (10, 22), "RW": (10, -22), "CF": (14, 0)}
+
+
+def _extra(root: Path, rng, fp: pd.DataFrame, o: pd.DataFrame) -> None:
+    """The Situations and Team styles files, synthetic, in the shape scripts/situations.py, team_maps.py,
+    team_traits.py and decision_frames.py write them."""
+    (root / "situations.json").write_text((Path(__file__).with_name("situations_demo.json")).read_text())
+    matches = sorted(o["match_id"].unique())
+    pd.DataFrame({"match_id": matches, "label": [f"{TEAMS[m % 3]} {m % 3}-{m % 2} {TEAMS[(m + 1) % 3]}, {m} Nov"
+                                                 for m in matches]}).to_csv(root / "matches.csv", index=False)
+    shape = []
+    for t in TEAMS:
+        squad = fp[fp["team"] == t].index.tolist()
+        for state, dx in [("in possession", 6), ("out of possession", -6)]:
+            for (role, (x, y)), p in zip(ROLES.items(), squad):
+                shape.append({"team": t, "state": state, "player_id": hash(p) % 10**6, "short_name": p, "number": 1,
+                              "role": role, "frames": int(rng.integers(500, 3000)), "matches": 3,
+                              "x": x + dx + rng.normal(0, 2), "y": y + rng.normal(0, 2), "share": 1.0})
+    pd.DataFrame(shape).to_csv(root / "team_shape.csv", index=False)
+    ch = o[o["chosen"]]
+    lost = ch[~ch["received"]]
+    losses = pd.DataFrame({
+        "match_id": lost["match_id"].values, "losing_team": lost["team_shortname"].values,
+        "loss_x": lost["opt_x"].values, "loss_y": lost["opt_y"].values,
+        "lost_by": rng.choice(["failed_pass", "dispossessed", "lost_at_reception"], len(lost)),
+        "loss_phase_type": "build_up", "loss_player_name": lost["player_in_possession_name"].values,
+        "loss_pressure_id": lost["passer_pressure_id"].values, "dangerous_10s": rng.random(len(lost)) < 0.1,
+        "regaining_team": [TEAMS[(TEAMS.index(t) + 1) % 3] for t in lost["team_shortname"]],
+        "regain_x": -lost["opt_x"].values, "regain_y": -lost["opt_y"].values,
+        "regain_type": rng.choice(["pass_interception", "recovery"], len(lost)), "regain_player_name": "Demo player"})
+    losses.to_csv(root / "team_losses.csv", index=False)
+    xe, ye = np.linspace(-52.5, 52.5, 7), np.linspace(-34, 34, 5)
+    zones = []
+    for t in TEAMS:
+        for zx in range(6):
+            for zy in range(4):
+                r = {"team": t, "zx": zx, "zy": zy, "x0": xe[zx], "x1": xe[zx + 1], "y0": ye[zy], "y1": ye[zy + 1],
+                     "matches": 3}
+                for col, lam in [("losses", 3), ("chance_losses", 0.3), ("passes", 40), ("pressed", 8),
+                                 ("opp_passes", 40), ("opp_pressed", 8), ("regains", 3), ("regain_chances", 0.3)]:
+                    r[col] = float(rng.poisson(lam))
+                    r[f"{col}_pm"], r[f"{col}_league"] = r[col] / 3, lam / 3
+                r["value_mG"] = r["passes"] * rng.normal(2, 1)
+                r["value_mG_pm"], r["value_mG_league"] = r["value_mG"] / 3, 40 * 2 / 3
+                zones.append(r)
+    pd.DataFrame(zones).to_csv(root / "team_zones.csv", index=False)
+    card = {}
+    for i, t in enumerate(TEAMS):
+        m = {k: {"value": v, "rank": i + 1, "of": 3, "league": v, "high_is": "neutral"} for k, v in
+             [("buildup_losses_pm", 18.0 + i), ("own_third_losses_pm", 5.0 + i), ("chances_after_buildup_loss_pm", 1.5),
+              ("keeper_short", 0.6), ("keeper_lost10", 0.35), ("back_under_pressure", 0.3)]}
+        card[t] = {"matches": 3, "metrics": m, "buildup_losses": 50,
+                   "who": [{"loss_player_name": fp[fp["team"] == t].index[0], "loss_player_position": "CB",
+                            "losses": 7, "pressed": 3, "chances": 1, "dispossessed": 2}],
+                   "how": [{"lost_by": "failed_pass", "n": 30, "chances": 2}, {"lost_by": "dispossessed", "n": 20, "chances": 3}]}
+    (root / "team_card.json").write_text(json.dumps(card))
+    drv = []
+    for t in TEAMS:
+        for trait, label, kind in [("long_share", "Long passes (>30 m)", "share"), ("forwardness", "Forwardness", "mean")]:
+            for p in fp[fp["team"] == t].index:
+                rate = float(rng.uniform(0, 0.3)) if kind == "share" else float(rng.normal(0, 1))
+                drv.append({"team_shortname": t, "player": p, "position": fp.at[p, "pos_group"], "n": 40, "rate": rate,
+                            "count": rate * 40, "team_rate": 0.1, "team_n": 480, "share_events": 1 / 12,
+                            "share_count": 1 / 12 if kind == "share" else np.nan, "pull": (rate - 0.1) / 12,
+                            "league_rate": 0.1, "trait": trait, "label": label, "kind": kind})
+    pd.DataFrame(drv).to_csv(root / "team_drivers.csv", index=False)
+    fr = []
+    for did, g in ch.groupby("decision_id"):
+        px, py = g["passer_x"].iat[0], g["passer_y"].iat[0]
+        for k in range(22):
+            fr.append({"decision_id": did, "player_id": k, "x": px + rng.normal(0, 15), "y": py + rng.normal(0, 12),
+                       "detected": bool(rng.random() < 0.8), "short_name": f"P{k}", "number": k, "role": "",
+                       "side": "attacking" if k < 11 else "defending"})
+    pd.DataFrame(fr).to_parquet(root / "decision_frames.parquet", index=False)

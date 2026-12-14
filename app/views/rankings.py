@@ -8,7 +8,12 @@ ui.need("players", "reliability")
 s = ui.app()
 P = s.profiles
 
-st.title("Rankings")
+ui.link(st, "views/players.py", label="Back to Players", icon=":material/arrow_back:")
+st.title("Tiers by position")
+st.markdown("Quality measures put players into **above / around / below average** for their position rather than "
+            "an exact rank, because 20 matches give most players only a few games. 'Above' means at least an 80% "
+            "chance of being above the position average. Most players sit in the middle: that is the honest answer "
+            "with this much data, and it gets sharper with every extra match (see *How reliable is this?*).")
 c1, c2 = st.columns(2)
 pos = c1.selectbox("Position", sorted(s.players["pos_group"].unique()), index=0)
 min_n = c2.slider("Minimum passing decisions", 40, 200, 60, step=10)
@@ -46,8 +51,9 @@ for m in tiered:
     for col, tier in zip(cols, ["above average", "around average", "below average"]):
         names = t[t["tier"] == tier].sort_values("player")
         col.markdown(f"**{tier.capitalize()}** ({len(names)})")
-        col.markdown("\n".join(f"- {p} · {tm}" for p, tm in zip(names["player"], names["team"])) or "none")
+        col.markdown("\n".join(f"- {p} · {tm}" for p, tm in zip(names["player"], names["team"]))
+                     or "No player is clear enough to place here yet.")
 
 if low:
     st.info("Not ranked because they are not reliable per player over 20 matches: " + ", ".join(low)
-            + ". See them at team level on Team styles and as moments on the Clips page.")
+            + ". See them at team level on Team styles and as moments under Pass replay → Moments to watch.")

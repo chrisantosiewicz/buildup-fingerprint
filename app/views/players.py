@@ -10,9 +10,13 @@ ui.need("players", "reliability")
 s = ui.app()
 fp = s.players
 
-st.title("Player profile")
-st.caption("Every number is a percentile against players in the same position. The dot is the estimate after "
-           "allowing for reliability and sample size, the bar is the 80% range, and the grey tick is the raw percentile.")
+st.title("Players")
+l1, l2, _ = st.columns([1, 1, 2])
+ui.link(l1, "views/squad.py", label="Squad view", icon=":material/groups:")
+ui.link(l2, "views/rankings.py", label="Tiers by position", icon=":material/leaderboard:")
+st.caption("Every number is a percentile against players in the same position: 50th = the position average. The dot "
+           "is the best guess after allowing for reliability and sample size, the bar is where the player is 80% likely "
+           "to be, and the grey tick is the raw percentile. 'X% likely above average' is a probability, not a percentile.")
 
 c1, c2, c3 = st.columns([1, 1, 2])
 teams = sorted(fp["team"].unique())
@@ -44,13 +48,13 @@ with st.container(border=True):
         st.markdown(narrative.sentence(player, notes))
     else:
         st.markdown("Nothing stands out clearly from 20 matches: this player sits near the position average on "
-                    "every measure we can trust.")
+                    "every measure I can trust.")
     nol = narrative.no_option_line(s.res["no_option"].loc[player] if s.res.has("no_option")
                                    and player in s.res["no_option"].index else None)
     if nol:
         st.caption(nol)
     if notes:
-        with st.expander("Why we say this"):
+        with st.expander("Why I say this"):
             st.markdown("\n".join(f"- {n.evidence}" for n in notes))
 
 
@@ -59,7 +63,21 @@ def est(metric: str):
 
 
 def pct(row) -> str:
-    return "n/a" if row is None or pd.isna(row["estimate"]) else f"{row['estimate']:.0%}"
+    return "n/a" if row is None or pd.isna(row["estimate"]) else narrative.pct(row['estimate'])
+
+
+def likely(row) -> str:
+    """'73% likely above the CB average' / '88% likely below …'"""
+    if row is None or pd.isna(row["p_above"]):
+        return ""
+    p = row["p_above"]
+    side, q = ("above", p) if p >= 0.5 else ("below", 1 - p)
+    return f" {q:.0%} likely {side} the {r['pos_group']} average"
+
+
+def between(row) -> str:
+    return "" if row is None or pd.isna(row["lo"]) else \
+        f" · likely {narrative.pct(row['lo'])}–{narrative.pct(row['hi'])} percentile"
 
 
 # ---- headline tiles ----
@@ -68,25 +86,29 @@ prov, dq, ex = est("provider"), est("decision_quality"), est("execution")
 TIER_TILE = {"above average": "Top tier", "around average": "Middle tier", "below average": "Bottom tier"}
 prov_claim = s.claims.get("provider")
 prov_value = pct(prov) if prov is None or (prov_claim and prov_claim.can_rank) else TIER_TILE.get(prov["tier"], prov["tier"])
-t1.metric("Creation · provider", prov_value, help=profiles.EXPLAIN["provider"])
-t1.markdown(ui.badge(prov_claim) + (f" range {prov['lo']:.0%}–{prov['hi']:.0%}" if prov is not None else ""))
+t1.metric("Creation · provider" + ("" if prov_value.endswith("tier") else " (percentile)"), prov_value, help=profiles.EXPLAIN["provider"])
+t1.markdown(ui.badge(prov_claim) + (likely(prov) if prov_value.endswith("tier") else between(prov)))
 t2.metric("Decision quality", TIER_TILE.get(dq["tier"], dq["tier"]) if dq is not None else "n/a", help=profiles.EXPLAIN["decision_quality"])
 t2.markdown(ui.badge(s.claims.get("decision_quality"))
-            + (f" {dq['p_above']:.0%} chance above average" if dq is not None else ""))
-t3.metric("Execution", pct(ex), help=profiles.EXPLAIN["execution"])
-t3.markdown(ui.badge(s.claims.get("execution")) if ex is not None else "Needs the option table")
+            + likely(dq))
+t3.metric("Execution (percentile)", pct(ex), help=profiles.EXPLAIN["execution"])
+t3.markdown(ui.badge(s.claims.get("execution")) + between(ex) if ex is not None else "Needs the option table")
 fw, rk = est("forwardness"), est("risk")
 if fw is not None and rk is not None:
     E = lambda x: profiles.Estimate(x["observed"], x["estimate"], x["lo"], x["hi"], x["p_above"], x["player_reliability"])  # noqa: E731
     name, sure = profiles.risk_quadrant(E(fw), E(rk))
-    t4.metric("Risk profile", name if sure != "unclear" else "No clear lean",
-              help="Forwardness against risk accepted, both against the average option available.")
-    t4.markdown(f":gray-badge[{sure}]" + (f" nearest: {name}" if sure == "unclear" else ""))
+    t4.markdown("<span style='font-size:14px'>Risk profile</span>", unsafe_allow_html=True,
+                help="Forwardness against risk accepted, both against the average option available.")
+    t4.markdown(f"<div style='font-size:1.6rem;line-height:1.25;margin-bottom:6px'>"
+                f"{name if sure != 'unclear' else 'No clear lean'}</div>", unsafe_allow_html=True)
+    SURE = {"clear": "clear: 80%+ likely in this corner", "leaning": "leaning: more likely than not",
+            "unclear": "unclear"}
+    t4.markdown(f":gray-badge[{SURE.get(sure, sure)}]" + (f" nearest: {name}" if sure == "unclear" else ""))
 
 # ---- groups ----
 left, right = st.columns([1.25, 1])
 with left:
-    with st.expander("All the numbers: every measure with its range", expanded=False):
+    with st.expander("All the numbers: every measure with its range", expanded=True):
         for group in ["Creation", "Decision", "Execution", "Style", "Movement"]:
             rows = prof.loc[[m for m in profiles.GROUPS[group] if m in prof.index]].reset_index()
             if not len(rows):
@@ -106,9 +128,10 @@ with right:
                    "many ranges cross the middle; the team style map is where risk reads most clearly.")
 
     st.markdown("**Team context**")
-    st.caption("Part of what looks like player quality is the team around them, so the team's number sits next to the player's.")
+    st.caption("Part of what looks like player quality is the team around them, so the team's number sits next to the "
+               "player's. These are raw values, not percentiles; higher is better.")
     ctx = []
-    for m, scale, unit in [("provider", 1000, "mG/pass"), ("decision_quality", 1, ""), ("creator", 1, "score")]:
+    for m, scale, unit in [("provider", 1000, "mG/pass"), ("decision_quality", 1, ""), ("creator", 1, "")]:
         tv = team_context(s, r["team"], m)
         pv = r.get(m)
         if tv is not None and pd.notna(pv):
@@ -118,21 +141,23 @@ with right:
         st.dataframe(pd.DataFrame(ctx), hide_index=True, width="stretch")
     if "creator" in s.claims and s.claims["creator"].level == "low":
         st.caption("Creator is not reliable per player over 20 matches. Use the team number above and the "
-                   "player's creator clips on the Clips page.")
+                   "player's creator moments under Pass replay → Moments to watch.")
 
 # ---- moments ----
 if s.res.has("options"):
     st.markdown("**Moments to watch**: biggest value added and biggest missed options")
     mom = data.player_moments(s.res["options"], player)
     if len(mom):
-        show = mom[["moment", "match_id", "period", "clock", "player_name", "added_mG", "gap_mG", "decision_id"]].rename(
-            columns={"player_name": "passed to", "added_mG": "vs average option (mG)", "gap_mG": "vs best option (mG)"})
+        mom = data.name_matches(mom, s.res)
+        show = mom[["moment", "match", "period", "clock", "player_name", "added_mG", "gap_mG", "decision_id"]].rename(
+            columns={"period": "half", "player_name": "passed to", "added_mG": "vs average option (mG)", "gap_mG": "vs best option (mG)"})
         ev = st.dataframe(show.round(2), hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
                           column_config={"decision_id": None})
         if ev.selection.rows:
             st.session_state["replay_decision"] = show.iloc[ev.selection.rows[0]]["decision_id"]
             st.switch_page("views/replay.py")
-        st.caption("Select a row to open it in the pass replay.")
+        st.caption("Select a row to open it in the pass replay. mG = thousandths of a goal; 10 mG is a 1% "
+                   "chance of a goal.")
 
 with st.expander("How to read this"):
     st.markdown(
