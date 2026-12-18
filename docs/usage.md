@@ -15,7 +15,7 @@ pytest
 ```
 
 ## Pipeline
-Run from the repo root with SkillCorner's open data cloned beside it (`../opendata`). Steps in this order reproduce every number in the README and every page of the Explorer. Times are for a laptop with tracking.
+Run from the repo root with SkillCorner's open data cloned beside it (`../opendata`). Running these in order reproduces the README and the Explorer. Times are for a laptop with tracking.
 
 ```bash
 D=../opendata/data     # PowerShell: $D = "../opendata/data"
@@ -43,7 +43,11 @@ python scripts/decision_frames.py --data $D --results outputs
 buildup app --results outputs     # same as: streamlit run app/explorer.py -- --results outputs
 ```
 
-Where the README's numbers come from: option value, completion, progression and the like-for-like comparison from steps 1 and 3 (`evidence.json`); reliability, provider, decision quality and team axes from step 2 (`metric_reliability.csv`, `fingerprint_results.json`); short and clean under a press from `situations.py` (`situations.json`); the dial table from `dials.py` (`dials.json`).
+Where the README's numbers come from:
+- Option value, completion, progression and the like-for-like comparison: steps 1 and 3 (`evidence.json`).
+- Reliability, provider, decision quality and team axes: step 2 (`metric_reliability.csv`, `fingerprint_results.json`).
+- Short and clean under a press: `situations.py` (`situations.json`).
+- The dial table: `dials.py` (`dials.json`).
 
 Try it without the data (synthetic teams and players, about two minutes including the install):
 ```bash
@@ -79,7 +83,12 @@ Earlier studies:
 - `fingerprint.py`: style and quality metrics, reliability, calibrated player estimates and tiers, team style axes.
 - `features.py`: rest-defense features from tracking (the no-measurable-effect study).
 - `scripts/`: runnable pipelines. `scripts/exploratory/`: the one-off analyses behind the decisions (they use scratch paths).
-- `app/`: the Build-Up Explorer (Streamlit). `explorer.py` is the entry point; `lib/data.py` finds and checks the outputs, `lib/claims.py` decides what each metric may claim from its reliability (rank, tiers, or low confidence), `lib/profiles.py` turns percentiles into estimates with 80% ranges, and `views/` has one file per page.
+- `app/`: the Build-Up Explorer (Streamlit).
+  - `explorer.py`: the entry point.
+  - `lib/data.py`: finds and checks the outputs.
+  - `lib/claims.py`: decides what each metric may claim from its reliability (rank, tiers or low confidence).
+  - `lib/profiles.py`: turns percentiles into estimates with 80% ranges.
+  - `views/`: one file per page.
 - `tests/`: unit tests on synthetic data (no download needed).
 - `scripts/readme_check.py`: checks the README against the cup limits (1,000 words, 2 figures or tables).
 
