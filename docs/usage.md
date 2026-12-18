@@ -3,7 +3,7 @@
 Build-up value and the Build-Up Fingerprint for SkillCorner open data (A-League 2024/25). The package began as a rest-defense study, which found no measurable effect and is kept as a documented result.
 
 ## Setup
-Python 3.10–3.14 on Linux, macOS or Windows. CI (`.github/workflows/ci.yml`) runs the tests and the demo on Linux and Windows with Python 3.10, 3.12 and 3.14, once with the oldest supported version of every dependency, and once with the exact versions in `requirements-lock.txt` (Python 3.13), which produced the published results.
+Python 3.10-3.14. CI (`.github/workflows/ci.yml`) runs the tests and the demo on Linux and Windows with Python 3.10, 3.12 and 3.14, once with the oldest supported version of every dependency, and once with the exact versions in `requirements-lock.txt` (Python 3.13), which produced the published results.
 
 ```bash
 git lfs install
@@ -28,7 +28,7 @@ python scripts/extra_traits.py   --data $D --results outputs      # off-ball run
 # 3. Checks the README cites
 python scripts/selection_bias.py --data $D --results outputs      # IPW refit of P (Spearman 0.998)
 python scripts/space_leak_check.py --data $D --out outputs        # optional: completion leak check
-python scripts/tracking_parity.py  --data $D --out outputs        # optional: kloppy vs our loader, 20 matches
+python scripts/tracking_parity.py  --data $D --out outputs        # optional: kloppy vs my loader, 20 matches
 python scripts/clips.py          --results outputs --out outputs
 python scripts/evidence.py       --results outputs                # evidence.json: every README number
 # 4. Figures
@@ -52,10 +52,9 @@ buildup demo                      # prints one decision with every option valued
 buildup demo --no-app --out demo  # data and the printed decision only
 ```
 
-One-page team report (PDF and PNG) and the hero decision figure and video clip:
+One-page team report (PDF and PNG):
 ```bash
 buildup report --team "Melbourne City" --results outputs --out reports     # or --team all
-python scripts/hero_figure.py --results outputs --data ../opendata/data    # figures/hero_decision.png, video/hero_replay.mp4
 ```
 
 To host the app, bundle only what it reads (the option table becomes a slim parquet):
