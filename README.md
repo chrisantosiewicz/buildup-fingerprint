@@ -1,6 +1,6 @@
 # Should he have played the other pass? Valuing every passing option, and knowing what 20 matches can tell you
 
-**Video (3 min):** https://www.youtube.com/watch?v=ciagQ0xSObU
+**Video (3 min):** https://www.youtube.com/watch?v=a-kYt_nyY2Q
 
 ## Introduction
 
